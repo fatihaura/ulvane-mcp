@@ -1,6 +1,6 @@
 # ulvane-mcp
 
-An MCP server that lets AI agents (Claude Desktop, Cursor, any MCP client) call [Ulvane](https://www.ulvane.xyz)'s onchain intelligence for Base as tools. Each paid call is settled per-request in USDC on Base via [x402](https://x402.org) — no API keys, no accounts.
+An MCP server that lets AI agents (Claude Desktop, Cursor, any MCP client) call [Ulvane](https://www.ulvane.xyz)'s onchain intelligence for Base as tools. Prices below are read from Ulvane's live price list at startup. Each paid call is settled per-request in USDC on Base via [x402](https://x402.org) — no API keys, no accounts.
 
 | Tool | What it does | Price |
 |---|---|---|
@@ -33,7 +33,7 @@ Restart Claude Desktop fully, then use it from a regular chat.
 
 To run from source instead: `git clone https://github.com/fatihaura/ulvane-mcp && cd ulvane-mcp && npm install`, then use `"command": "node"` with `"args": ["/absolute/path/to/ulvane-mcp/index.mjs"]`.
 
-**Use a dedicated wallet** holding only a few dollars of USDC on Base. The key is read locally and only used to sign x402 payment authorizations; it is never sent to Ulvane. Without `EVM_PRIVATE_KEY`, only the free `base_leaderboard` tool works.
+**Use a dedicated wallet** holding only a few dollars of USDC on Base. The key is read locally and only used to sign x402 payment authorizations; it is never sent to Ulvane. **No wallet yet?** Leave `EVM_PRIVATE_KEY` out and the tools fall back to Ulvane's free demo endpoints so you can try them right away: a smaller data window, about 2 calls per day per tool, and responses are not signed (each result says so in a `_demo` field). `tokens_risk_batch` has no demo version, and `pre_trade_gate`'s optional wallet check is paid-only. Add a key for the full, signed results.
 
 Optional env: `ULVANE_MAX_PRICE_USD` (per-call spend cap, default `0.05`), `ULVANE_BASE_URL`, `ULVANE_SIGNER_ADDRESS`.
 

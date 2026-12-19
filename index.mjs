@@ -7,7 +7,9 @@
 // dedicated wallet funded with a few dollars, never a main wallet.
 //
 // Env:
-//   EVM_PRIVATE_KEY      required for paid tools
+//   EVM_PRIVATE_KEY      enables the full, signed, paid results. Without it the
+//                        paid tools fall back to Ulvane's free demo endpoints
+//                        (smaller data window, rate limited, unsigned).
 //   ULVANE_BASE_URL      default https://www.ulvane.xyz
 //   ULVANE_MAX_PRICE_USD hard per-call spend cap, default 0.05
 
@@ -38,13 +40,62 @@ function textResult(payload, isError = false) {
   return { content: [{ type: "text", text: typeof payload === "string" ? payload : JSON.stringify(payload, null, 2) }], isError };
 }
 
-async function callPaid(path, priceUsd) {
-  if (!fetchWithPayment) {
+// Prices come from Ulvane's own price list so a price change never needs a new
+// release of this package. The numbers below are only the fallback if the list
+// can't be reached at startup; the spend cap is still enforced against the
+// amount the server actually asks for in its 402.
+const FALLBACK_PRICES = {
+  token_risk: 0.01,
+  tokens_risk_batch: 0.05,
+  wallet_pnl: 0.02,
+  wallet_risk: 0.02,
+  token_top_traders: 0.03,
+  pre_trade_gate: 0.05,
+};
+const PRICES = { ...FALLBACK_PRICES };
+try {
+  const res = await fetch(`${BASE_URL}/api/pricing`, { signal: AbortSignal.timeout(2500) });
+  if (res.ok) {
+    const list = await res.json();
+    for (const e of list.paidEndpoints ?? []) {
+      const n = Number(String(e.price).replace("$", ""));
+      if (e.id in PRICES && Number.isFinite(n) && n > 0) PRICES[e.id] = n;
+    }
+  }
+} catch {
+  // keep the fallback prices
+}
+const usd = (id) => "$" + PRICES[id].toFixed(2);
+
+const DEMO_NOTE =
+  "Free demo result (no EVM_PRIVATE_KEY set): smaller data window than the paid call, limited to about 2 calls per day per tool, and NOT signed. Set EVM_PRIVATE_KEY (a dedicated Base wallet with a few dollars of USDC) for the full, signed result.";
+
+async function callDemo(demoPath, id) {
+  if (!demoPath) {
     return textResult(
-      "EVM_PRIVATE_KEY is not set. Paid Ulvane tools need a dedicated Base wallet holding a few dollars of USDC — set EVM_PRIVATE_KEY in this MCP server's env.",
+      id + " has no free demo version. Set EVM_PRIVATE_KEY in this MCP server's env (a dedicated Base wallet holding a few dollars of USDC) to use it.",
       true,
     );
   }
+  try {
+    const res = await fetch(`${BASE_URL}${demoPath}`);
+    const body = await res.json().catch(() => null);
+    if (res.status === 429) {
+      return textResult(
+        { status: 429, error: "Free demo limit reached for this tool (about 2 per day). Set EVM_PRIVATE_KEY to use the paid, unlimited version." },
+        true,
+      );
+    }
+    if (!res.ok) return textResult({ status: res.status, error: body?.error ?? "Request failed" }, true);
+    return textResult({ ...body, _demo: DEMO_NOTE, _notice: UNTRUSTED_NOTICE });
+  } catch (err) {
+    return textResult(`Request failed: ${err instanceof Error ? err.message : "unknown error"}`, true);
+  }
+}
+
+async function callPaid(path, id, demoPath) {
+  if (!fetchWithPayment) return callDemo(demoPath, id);
+  const priceUsd = PRICES[id];
   if (priceUsd > MAX_PRICE_USD) {
     return textResult(`Refusing: this call costs $${priceUsd}, above the ULVANE_MAX_PRICE_USD cap of $${MAX_PRICE_USD}.`, true);
   }
@@ -76,66 +127,66 @@ const UNTRUSTED_NOTICE =
 const address = (what) =>
   z.string().refine((v) => isAddress(v), { message: `Must be a 0x-prefixed 40-character hex ${what} address` });
 
-const server = new McpServer({ name: "ulvane", version: "0.4.0" });
+const server = new McpServer({ name: "ulvane", version: "0.5.0" });
 
 server.registerTool(
   "token_risk",
   {
     description:
-      "Check whether a Base token is a hand-verified real token, a symbol impersonator (scam clone), or simply unvetted, plus neutral facts read from the contract (ownership, upgradeable proxy, mint/pause/blacklist functions) and from published token lists (including lookalike symbols). Call before buying an unfamiliar token. Costs $0.01 USDC via x402.",
+      `Check whether a Base token is a hand-verified real token, a symbol impersonator (scam clone), or simply unvetted, plus neutral facts read from the contract (ownership, upgradeable proxy, mint/pause/blacklist functions) and from published token lists (including lookalike symbols). Call before buying an unfamiliar token. Costs ${usd("token_risk")} USDC via x402; works without a wallet as a limited free demo.`,
     inputSchema: { address: address("token") },
   },
-  ({ address }) => callPaid(`/api/token/${address}/risk`, 0.01),
+  ({ address }) => callPaid(`/api/token/${address}/risk`, "token_risk", `/api/demo/token/${address}/risk`),
 );
 
 server.registerTool(
   "tokens_risk_batch",
   {
     description:
-      "Token risk for up to 10 Base tokens in one call (flat price), with the same checks and signals as token_risk for each. One token that can't be read fails on its own row without failing the call. Costs $0.05 USDC via x402.",
+      `Token risk for up to 10 Base tokens in one call (flat price), with the same checks and signals as token_risk for each. One token that can't be read fails on its own row without failing the call. Costs ${usd("tokens_risk_batch")} USDC via x402; needs a wallet (no free demo).`,
     inputSchema: { addresses: z.array(address("token")).min(1).max(10) },
   },
-  ({ addresses }) => callPaid(`/api/tokens/risk?addresses=${[...new Set(addresses)].join(",")}`, 0.05),
+  ({ addresses }) => callPaid(`/api/tokens/risk?addresses=${[...new Set(addresses)].join(",")}`, "tokens_risk_batch", null),
 );
 
 server.registerTool(
   "wallet_pnl",
   {
     description:
-      "Realized/unrealized PnL for a Base wallet from its swap history, using a running-average cost basis (not balance x price). Costs $0.02 USDC via x402.",
+      `Realized/unrealized PnL for a Base wallet from its swap history, using a running-average cost basis (not balance x price). Costs ${usd("wallet_pnl")} USDC via x402; works without a wallet as a limited free demo.`,
     inputSchema: { wallet: address("wallet") },
   },
-  ({ wallet }) => callPaid(`/api/pnl/${wallet}`, 0.02),
+  ({ wallet }) => callPaid(`/api/pnl/${wallet}`, "wallet_pnl", `/api/demo/pnl/${wallet}`),
 );
 
 server.registerTool(
   "wallet_risk",
   {
     description:
-      "Check whether a Base wallet has recently traded tokens flagged as impersonators. Returns flagged / clean / insufficient_data. Costs $0.02 USDC via x402.",
+      `Check whether a Base wallet has recently traded tokens flagged as impersonators. Returns flagged / clean / insufficient_data. Costs ${usd("wallet_risk")} USDC via x402; works without a wallet as a limited free demo.`,
     inputSchema: { wallet: address("wallet") },
   },
-  ({ wallet }) => callPaid(`/api/wallet/${wallet}/risk`, 0.02),
+  ({ wallet }) => callPaid(`/api/wallet/${wallet}/risk`, "wallet_risk", `/api/demo/wallet/${wallet}/risk`),
 );
 
 server.registerTool(
   "token_top_traders",
   {
     description:
-      "Largest recent traders of a Base token ranked by volume moved, with their realized/unrealized PnL. Costs $0.03 USDC via x402.",
+      `Largest recent traders of a Base token ranked by volume moved, with their realized/unrealized PnL. Costs ${usd("token_top_traders")} USDC via x402; works without a wallet as a limited free demo.`,
     inputSchema: { address: address("token") },
   },
-  ({ address }) => callPaid(`/api/token/${address}/top-traders`, 0.03),
+  ({ address }) => callPaid(`/api/token/${address}/top-traders`, "token_top_traders", `/api/demo/token/${address}/top-traders`),
 );
 
 server.registerTool(
   "pre_trade_gate",
   {
     description:
-      "Combined pre-trade check: token risk + top 3 traders by volume, plus an optional wallet risk check, in one call. Returns a clear/caution/avoid verdict. Cheaper than calling token_risk + token_top_traders + wallet_risk separately ($0.06). Costs $0.05 USDC via x402.",
+      `Combined pre-trade check: token risk + top 3 traders by volume, plus an optional wallet risk check, in one call. Returns a clear/caution/avoid verdict. Cheaper than calling token_risk + token_top_traders + wallet_risk separately (${(PRICES.token_risk + PRICES.token_top_traders + PRICES.wallet_risk).toFixed(2)}). Costs ${usd("pre_trade_gate")} USDC via x402; works without a wallet as a limited free demo (the optional wallet check is paid-only).`,
     inputSchema: { address: address("token"), wallet: address("wallet").optional() },
   },
-  ({ address, wallet }) => callPaid(`/api/token/${address}/pre-trade-gate${wallet ? `?wallet=${wallet}` : ""}`, 0.05),
+  ({ address, wallet }) => callPaid(`/api/token/${address}/pre-trade-gate${wallet ? `?wallet=${wallet}` : ""}`, "pre_trade_gate", `/api/demo/token/${address}/pre-trade-gate`),
 );
 
 server.registerTool(

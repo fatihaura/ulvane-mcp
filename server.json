@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.fatihaura/ulvane-mcp",
+  "description": "Base onchain intelligence for AI agents: token risk, wallet PnL, top traders. x402 pay-per-call.",
+  "repository": {
+    "url": "https://github.com/fatihaura/ulvane-mcp",
+    "source": "github"
+  },
+  "version": "0.5.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "ulvane-mcp",
+      "version": "0.5.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "EVM_PRIVATE_KEY",
+          "description": "Optional. Private key of a dedicated Base wallet holding a few dollars of USDC; enables the full, signed paid results. Without it the tools use limited free demo endpoints.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "ULVANE_MAX_PRICE_USD",
+          "description": "Optional hard per-call spend cap in USD (default 0.05).",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}
