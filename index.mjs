@@ -127,13 +127,13 @@ const UNTRUSTED_NOTICE =
 const address = (what) =>
   z.string().refine((v) => isAddress(v), { message: `Must be a 0x-prefixed 40-character hex ${what} address` });
 
-const server = new McpServer({ name: "ulvane", version: "0.6.0" });
+const server = new McpServer({ name: "ulvane", version: "0.7.0" });
 
 server.registerTool(
   "token_risk",
   {
     description:
-      `Check whether a Base token is a hand-verified real token, a symbol impersonator (scam clone), or simply unvetted, plus neutral facts read from the contract (ownership, upgradeable proxy, mint/pause/blacklist functions) and from published token lists (including lookalike symbols), plus a simulated buy-then-sell on the token's Uniswap v3 pool to catch honeypots (a failed sell is a strong warning, not proof; tokens without a Uniswap v3 pool are not simulated). Call before buying an unfamiliar token. Costs ${usd("token_risk")} USDC via x402; works without a wallet as a limited free demo.`,
+      `Check whether a Base token is a hand-verified real token, a symbol impersonator (scam clone), or simply unvetted, plus neutral facts read from the contract (ownership, upgradeable proxy, mint/pause/blacklist functions) and from published token lists (including lookalike symbols), plus a simulated buy-then-sell on the token's Uniswap v3 pool to catch honeypots (a failed sell is a strong warning, not proof; tokens without a Uniswap v3 pool are not simulated), plus holder concentration (share of supply held by the top wallet and top 10 wallets, with pools and contracts told apart; skipped for hand-verified tokens and not computed for very high-volume ones). Call before buying an unfamiliar token. Costs ${usd("token_risk")} USDC via x402; works without a wallet as a limited free demo.`,
     inputSchema: { address: address("token") },
   },
   ({ address }) => callPaid(`/api/token/${address}/risk`, "token_risk", `/api/demo/token/${address}/risk`),
@@ -183,7 +183,7 @@ server.registerTool(
   "pre_trade_gate",
   {
     description:
-      `Combined pre-trade check: token risk (including the sell simulation) + top 3 traders by volume, plus an optional wallet risk check, in one call. Returns a clear/caution/avoid verdict; a failed simulated sell makes it avoid. Cheaper than calling token_risk + token_top_traders + wallet_risk separately (${(PRICES.token_risk + PRICES.token_top_traders + PRICES.wallet_risk).toFixed(2)}). Costs ${usd("pre_trade_gate")} USDC via x402; works without a wallet as a limited free demo (the optional wallet check is paid-only).`,
+      `Combined pre-trade check: token risk (including the sell simulation and holder concentration) + top 3 traders by volume, plus an optional wallet risk check, in one call. Returns a clear/caution/avoid verdict; a failed simulated sell makes it avoid. Cheaper than calling token_risk + token_top_traders + wallet_risk separately (${(PRICES.token_risk + PRICES.token_top_traders + PRICES.wallet_risk).toFixed(2)}). Costs ${usd("pre_trade_gate")} USDC via x402; works without a wallet as a limited free demo (the optional wallet check is paid-only).`,
     inputSchema: { address: address("token"), wallet: address("wallet").optional() },
   },
   ({ address, wallet }) => callPaid(`/api/token/${address}/pre-trade-gate${wallet ? `?wallet=${wallet}` : ""}`, "pre_trade_gate", `/api/demo/token/${address}/pre-trade-gate`),

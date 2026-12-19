@@ -1,17 +1,17 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.fatihaura/ulvane-mcp",
-  "description": "Base onchain intel for AI agents: token risk + honeypot check, wallet PnL, top traders. x402.",
+  "description": "Base onchain intel for AI agents: token risk, honeypot + holders, wallet PnL, top traders. x402.",
   "repository": {
     "url": "https://github.com/fatihaura/ulvane-mcp",
     "source": "github"
   },
-  "version": "0.6.0",
+  "version": "0.7.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "ulvane-mcp",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "transport": {
         "type": "stdio"
       },
