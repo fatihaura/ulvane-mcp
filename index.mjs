@@ -23,12 +23,28 @@ import { isAddress } from "viem";
 import { verifyUlvaneResponse } from "./verify.mjs";
 
 const BASE_URL = (process.env.ULVANE_BASE_URL ?? "https://www.ulvane.xyz").replace(/\/$/, "");
-const MAX_PRICE_USD = Number(process.env.ULVANE_MAX_PRICE_USD ?? "0.05");
-const PRIVATE_KEY = process.env.EVM_PRIVATE_KEY;
+// An unreadable cap (an unfilled placeholder, a typo) must not mean "no cap".
+const requestedCap = Number(process.env.ULVANE_MAX_PRICE_USD || "0.05");
+const MAX_PRICE_USD = Number.isFinite(requestedCap) && requestedCap > 0 ? requestedCap : 0.05;
 
-const fetchWithPayment = PRIVATE_KEY
+// A value that isn't a private key (e.g. a "<your value>" placeholder written by
+// an installer) must not stop the server from starting: warn and run the demo.
+let account = null;
+let keyProblem = false;
+const rawKey = (process.env.EVM_PRIVATE_KEY ?? "").trim();
+if (rawKey) {
+  try {
+    account = privateKeyToAccount(rawKey.startsWith("0x") ? rawKey : `0x${rawKey}`);
+  } catch {
+    // Never print the value or the library's error: it may contain the key.
+    keyProblem = true;
+    console.error("ulvane-mcp: EVM_PRIVATE_KEY is set but is not a valid private key. Running with the free demo only.");
+  }
+}
+
+const fetchWithPayment = account
   ? wrapFetchWithPaymentFromConfig(fetch, {
-      schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(privateKeyToAccount(PRIVATE_KEY)) }],
+      schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(account) }],
       // Enforced against the amount the SERVER actually asks for in its 402 —
       // the library default is $1 per payment, and the per-tool price check
       // below only trusts our own hardcoded price, not what the server demands.
@@ -67,13 +83,15 @@ try {
 }
 const usd = (id) => "$" + PRICES[id].toFixed(2);
 
+const KEY_STATE = keyProblem ? "EVM_PRIVATE_KEY is set but is not a valid private key" : "no EVM_PRIVATE_KEY set";
+
 const DEMO_NOTE =
-  "Free demo result (no EVM_PRIVATE_KEY set): smaller data window than the paid call, limited to about 2 calls per day per tool, and NOT signed. Set EVM_PRIVATE_KEY (a dedicated Base wallet with a few dollars of USDC) for the full, signed result.";
+  `Free demo result (${KEY_STATE}): smaller data window than the paid call, limited to about 2 calls per day per tool, and NOT signed. Set EVM_PRIVATE_KEY (a dedicated Base wallet with a few dollars of USDC) for the full, signed result.`;
 
 async function callDemo(demoPath, id) {
   if (!demoPath) {
     return textResult(
-      id + " has no free demo version. Set EVM_PRIVATE_KEY in this MCP server's env (a dedicated Base wallet holding a few dollars of USDC) to use it.",
+      id + ` has no free demo version (${KEY_STATE}). Set EVM_PRIVATE_KEY in this MCP server's env (a dedicated Base wallet holding a few dollars of USDC) to use it.`,
       true,
     );
   }
@@ -127,7 +145,7 @@ const UNTRUSTED_NOTICE =
 const address = (what) =>
   z.string().refine((v) => isAddress(v), { message: `Must be a 0x-prefixed 40-character hex ${what} address` });
 
-const server = new McpServer({ name: "ulvane", version: "0.7.0" });
+const server = new McpServer({ name: "ulvane", version: "0.7.1" });
 
 server.registerTool(
   "token_risk",
